@@ -269,7 +269,9 @@ function useQuiz(){syncQ();for(let i=0;i<QZ.length;i++){const q=QZ[i];if(!q.q||q
 /* ===== 跨裝置同步（Claude 共享資料庫）、即時作答、通知、咖啡館 AI ===== */
 const DBX={db:null,ok:null};
 function dbx(){return DBX.ok||(DBX.ok=(async()=>{try{if(window.claude&&claude.use)DBX.db=await claude.use('db')}catch(e){}return DBX.db})())}
-async function _fetchApi(path,body){let r=await fetch('api/'+path,{method:body===undefined?'GET':'POST',headers:{'Content-Type':'application/json'},body:body===undefined?undefined:JSON.stringify(body)});let d=await r.json();if(!r.ok)throw Error(d.error||'連線失敗');return d}
+const LF_SUPABASE_URL='https://xlyjceieinrxtnphkyrz.supabase.co';
+const LF_SUPABASE_KEY='sb_publishable_OFdTQYzllQG2xh5E1zzwhQ_Wiz-ZDTK';
+async function _fetchApi(path,body){let r=await fetch(LF_SUPABASE_URL+'/rest/v1/rpc/lf_api',{method:'POST',headers:{'Content-Type':'application/json','apikey':LF_SUPABASE_KEY},body:JSON.stringify({p_action:path,p_payload:body===undefined?{}:body})});let d=await r.json();if(!r.ok)throw Error(d.message||d.error||'連線失敗');return d}
 async function detect(){await Promise.resolve();await dbx();if(DBX.db){online=true;try{window.aiEnabled=!!(await claude.use('sample'))}catch(e){window.aiEnabled=false}return}try{let d=await _fetchApi('health');online=!!d.ok;window.aiEnabled=!!d.ai}catch{online=false}}
 async function api(path,body){const d=DBX.db;if(!d||path==='health')return _fetchApi(path,body);return dbApi(d,path,body)}
 const q1=async(d,col,f,v)=>(await d.collection(col).where(f,'==',v).get()).docs.map(x=>x.data());
@@ -305,7 +307,7 @@ else{const ans=(x&&x.answers)||(p&&p.answers)||[],tm=(p&&p.times)||[];body=t.que
 const fb=x?`<div class="panel"><h3>給學生的回饋</h3><textarea id="fb">${esc(x.feedback||'')}</textarea>${button('送出回饋',`sendFb('${x.id}')`,'primary')}</div>`:'';
 render(teacherScaffold(`${esc(name)}｜${esc(t.title)}`,`<p class="muted">${x?'已繳交':p&&p.state==='doing'?'作答中，畫面會即時更新':'尚未開始'}</p>${body}${fb}<div class="guide-footer">${button('← 返回作答紀錄','teacherPage(3)','quiet')}</div>`,{back:true}));LVIEW='live:'+tid+'|'+sid}
 function viewSubmission(id){const x=db.submissions.find(a=>a.id===id);if(x)viewLive(x.task,x.student)}
-async function sendFb(id){const fb=get('fb'),x=db.submissions.find(a=>a.id===id);if(!x||!fb)return toast('請輸入回饋');x.feedback=fb;persist();try{if(DBX.db)await DBX.db.doc('lfs/'+id).update({feedback:fb});toast('已送出，學生會收到通知')}catch(e){toast('送出失敗：'+e.message)}}
+async function sendFb(id){const fb=get('fb'),x=db.submissions.find(a=>a.id===id);if(!x||!fb)return toast('請輸入回饋');try{if(online)await api('task/feedback',{id,feedback:fb,code:x.code,key:teacher.keys?.[x.code]});else if(DBX.db)await DBX.db.doc('lfs/'+id).update({feedback:fb});else return toast('目前為本機模式，學生無法收到回饋');x.feedback=fb;persist();toast('已送出，學生按「收取新郵件」即可收到回饋')}catch(e){toast('送出失敗：'+e.message)}}
 /* 工具七：口說任務（結構化，可發布到學生的松果咖啡館） */
 TD[6].speak=1;TD[6].d='設計動物語伴口說任務，發布後出現在學生的松果咖啡館，老師可即時看對話';
 TD[6].build=(f,c)=>`你是語言教學設計師，請設計「AI 動物語伴口說任務」。\n${BLK(c)}\n${RULES(c)}\n【任務】語伴動物：${f.an==='隨機'?'從下列選一種：'+CHARACTERS.map(x=>x.name).join('、'):f.an}；情境：${f.sc}；${f.turn} 輪；完成條件：${f.done||'學生用到全部目標生詞與語法各至少一次'}。\n只輸出 JSON 物件，不要其他文字：\n{"animal":"動物名稱","persona":"角色設定與說話風格（50 字內）","scene":"對話背景（60 字內）","opening":"開場第一句話（符合 TBCL ${c.level}）","guides":["每輪的引導重點，共 ${f.turn} 筆"],"words":"要引導學生用到的生詞，以頓號分隔（取自目標生詞）","grammar":"目標語法，以頓號分隔","done":"任務完成條件"}`;
